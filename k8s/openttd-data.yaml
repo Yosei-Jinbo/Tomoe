@@ -1,0 +1,20 @@
+# OpenTTD のログ（commands-out.log, dmp_cmds_*.sav）の置き場。GameServer から使う
+#
+#   kubectl apply -f k8s/openttd-data.yaml
+#
+# 注意：z440-2 の HDD を homelab/hdd-storage.yml で /mnt/hdd にマウントしてから作る。
+#   先に作ると、/mnt/hdd/local-path が SSD 側（/ のファイルシステム）に作られてしまう。
+#
+# local-path なので、PV は最初に使った Pod のノードに縛られる。GameServer は nodeSelector で
+# z440-2 に固定するので、それで困らない。PV は z440-2 の /mnt/hdd/local-path/pvc-<UID>_default_openttd-data/。
+# volumeBindingMode が WaitForFirstConsumer なので、使う Pod ができるまで Pending のままなのが正常。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: openttd-data
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi

@@ -1,0 +1,58 @@
+# drain の実験用（実習2 発展B の段階1）。1秒ごとに時刻とホスト名を /data/log に追記し続ける
+#
+#   kubectl apply -f k8s/storage-test.yaml
+#   kubectl drain z440-2 --ignore-daemonsets --delete-emptydir-data
+#   kubectl get pod -l app=storage-test -o wide
+#   kubectl uncordon z440-2
+#   kubectl delete -f k8s/storage-test.yaml
+#
+# storageClassName を local-path と nfs-csi で差し替えて、drain したときの違いを比べる。
+#   local-path：PV が z440-2 に縛られるので、Pod は Pending のまま（volume node affinity conflict）
+#   nfs-csi   ：gaming で動き出し、/data/log の続きに gaming の行が増える
+# local-path の z440-2 の置き場は HDD（/mnt/hdd/local-path）なので、hdd-storage.yml を流してから試す。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: storage-test
+spec:
+  storageClassName: local-path   # ← nfs-csi に替えて2回目
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storage-test
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate               # 古い Pod が消えてから新しい Pod を作る（RWO の取り合いを避ける）
+  selector:
+    matchLabels: { app: storage-test }
+  template:
+    metadata:
+      labels: { app: storage-test }
+    spec:
+      # nodeSelector で固定すると、ストレージと関係なく移れなくなる。「できれば z440-2」にとどめる
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [z440-2]
+      containers:
+        - name: writer
+          image: busybox
+          command: ["sh", "-c", "while true; do echo \"$(date) $(hostname)\" >> /data/log; sleep 1; done"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: storage-test

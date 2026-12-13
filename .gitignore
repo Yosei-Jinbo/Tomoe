@@ -1,0 +1,6 @@
+# 他人のリポジトリのクローン（実習3で使用）
+tinyrenderer/
+# 推敲ツールの作業ファイル
+.yomiyasu/
+# 作業中の HTML
+*.html

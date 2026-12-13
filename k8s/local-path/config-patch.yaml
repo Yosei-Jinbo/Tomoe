@@ -1,0 +1,22 @@
+# z440-2 だけ、置き場を HDD（/mnt/hdd/local-path）にする。ほかのノードは既定の /opt/local-path-provisioner。
+# z440-2 の HDD は homelab/hdd-storage.yml で /mnt/hdd にマウントする。
+# マウントする前に z440-2 で PV を作ると、/mnt/hdd/local-path が SSD 側（/ のファイルシステム）に作られる。
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: local-path-config
+  namespace: local-path-storage
+data:
+  config.json: |-
+    {
+      "nodePathMap": [
+        {
+          "node": "DEFAULT_PATH_FOR_NON_LISTED_NODES",
+          "paths": ["/opt/local-path-provisioner"]
+        },
+        {
+          "node": "z440-2",
+          "paths": ["/mnt/hdd/local-path"]
+        }
+      ]
+    }

@@ -1,0 +1,14 @@
+# local-path-provisioner（ノードのディスクを PV にする）
+#
+#   kubectl apply -k k8s/local-path
+#
+# local-path-storage.yaml は取得したものを手を加えずに置いてある。
+#   取得元: https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.38/deploy/local-path-storage.yaml
+#   版:     v0.0.38（2026-12-02 公開。2026-12-06 時点の最新）
+# 版を上げるときは、取得し直して image のタグも確かめる。
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - local-path-storage.yaml
+patches:
+  - path: config-patch.yaml

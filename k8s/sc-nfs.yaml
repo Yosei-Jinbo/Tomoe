@@ -1,0 +1,18 @@
+# NFS の StorageClass（csi-driver-nfs）。置き場は m720q の /srv/nfs/k8s（homelab/nfs.yml）
+#
+#   kubectl apply -f k8s/sc-nfs.yaml
+#
+# PVC を作ると、/srv/nfs/k8s/pvc-<UID>/ ができる。どのノードの Pod からもマウントできる。
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: nfs-csi
+provisioner: nfs.csi.k8s.io
+parameters:
+  server: 192.168.0.14
+  share: /srv/nfs/k8s
+  mountPermissions: "0777"   # コンテナを root 以外で動かしても書けるようにする
+reclaimPolicy: Delete        # PVC を消すと中身も消える
+volumeBindingMode: Immediate
+mountOptions:
+  - nfsvers=4.1

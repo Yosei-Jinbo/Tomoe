@@ -4,3 +4,6 @@ tinyrenderer/
 .yomiyasu/
 # 作業中の HTML
 *.html
+# 日記
+Daily
+docs

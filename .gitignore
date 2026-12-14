@@ -1,5 +1,7 @@
 # 他人のリポジトリのクローン（実習3で使用）
 tinyrenderer/
+# OpenTTD のソース（clone。ビルド成果物も含めて追跡しない）
+openttd/
 # 推敲ツールの作業ファイル
 .yomiyasu/
 # 作業中の HTML

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"strings"
 )
 
 const address = "127.0.0.1:7777"
@@ -42,10 +43,21 @@ func main() {
 // handleConn は接続を処理する
 func handleConn(conn net.Conn) {
 	defer conn.Close()
+	requested := false // 会社を作ったか（createコマンドをサーバに送ったか?）
 	scanner := bufio.NewScanner(conn)
 	for scanner.Scan() {
 		line := scanner.Text()
 		fmt.Println("recv: ", line)
+
+		// 会社がなければ, このタイミングで会社を作る
+		if !requested && strings.Contains(line, "company=none") {
+			if _, err := conn.Write([]byte("CMD create_company\n")); err != nil {
+				log.Printf("write error: %v", err)
+				break
+			}
+			requested = true
+			log.Println("sent: CMD create_company")
+		}
 	}
 
 	// Scan()がfalseになったら切断かエラー

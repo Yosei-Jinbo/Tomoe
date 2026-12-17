@@ -4,6 +4,11 @@
 #include "network/network_internal.h"  // _frame_counter
 #include "openttd.h"                    // _game_mode, GM_NORMAL
 #include "debug.h"                      // Debug(), fmt::format
+#include "company_func.h"          // _local_company
+#include "company_type.h"          // COMPANY_SPECTATOR, CCA_NEW, CRR_NONE, CompanyID
+#include "command_func.h"          // Command<>::Post
+#include "company_cmd.h"           // CMD_COMPANY_CTRL
+#include "network/network_func.h"  // _network_own_client_id
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -15,6 +20,7 @@
 #include "safeguards.h"
 
 static int g_fd = -1;  // 頭脳への接続. 未接続は -1.
+static std::string g_rx;  // 受信した未処理バイト
 
 // brainのGoへ繋ぐ
 static int bot_try_connect()
@@ -51,11 +57,40 @@ void Bot_GameLoop()
         Debug(misc, 0, "bot: connected to brain");
     }
 
+
     //STATEをGo側に送る
-    std::string msg = fmt::format("STATE frame={} company=none money=0 score=0\n", _frame_counter);
+    bool has_company = (_local_company != COMPANY_SPECTATOR);
+    std::string msg = fmt::format("STATE frame={} company={} money=0 score=0\n", _frame_counter, has_company ? "self" : "none");
     if(::send(g_fd, msg.data(), msg.size(), MSG_NOSIGNAL) < 0) {
         Debug(misc, 0, "bot: send failed, reconnecting next time");
         ::close(g_fd);
         g_fd = -1;
+        return ;
+    }
+
+    //Go側からの応答を受信する
+    char rbuf[1024];
+    ssize_t r;
+    while((r = ::recv(g_fd, rbuf, sizeof(rbuf), MSG_DONTWAIT)) > 0) {
+        g_rx.append(rbuf, r);
+    }
+    if(r == 0) {
+        ::close(g_fd);
+        g_fd = -1;
+        g_rx.clear();
+        return ;
+    }
+
+    //実際の処理
+    size_t pos;
+    while((pos = g_rx.find('\n')) != std::string::npos) {
+        std::string line = g_rx.substr(0, pos);
+        g_rx.erase(0, pos+1);
+        Debug(misc, 0, "bot: recv: {}", line);
+
+        if(line == "CMD create_company") {
+            Command<CMD_COMPANY_CTRL>::Post(CCA_NEW, CompanyID::Invalid(), CRR_NONE, _network_own_client_id);
+            Debug(misc, 0, "bot: posted create_company");
+        }
     }
 }

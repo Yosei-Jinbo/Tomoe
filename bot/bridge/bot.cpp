@@ -6,6 +6,7 @@
 #include "debug.h"                      // Debug(), fmt::format
 #include "company_func.h"          // _local_company
 #include "company_type.h"          // COMPANY_SPECTATOR, CCA_NEW, CRR_NONE, CompanyID
+#include "company_base.h"          // Company, CompanyEconomyEntry
 #include "command_func.h"          // Command<>::Post
 #include "company_cmd.h"           // CMD_COMPANY_CTRL
 #include "network/network_func.h"  // _network_own_client_id
@@ -60,7 +61,15 @@ void Bot_GameLoop()
 
     //STATEをGo側に送る
     bool has_company = (_local_company != COMPANY_SPECTATOR);
-    std::string msg = fmt::format("STATE frame={} company={} money=0 score=0\n", _frame_counter, has_company ? "self" : "none");
+    int64_t money = 0;
+    int32_t score = 0;
+    const Company *c = Company::GetIfValid(_local_company);
+    if (c != nullptr) {
+        money = static_cast<int64_t>(c->money);     // Money は OverflowSafeInt64
+        score = c->cur_economy.performance_history; // 0〜1000
+    }
+    std::string msg = fmt::format("STATE frame={} company={} money={} score={}\n",
+        _frame_counter, has_company ? "self" : "none", money, score);
     if(::send(g_fd, msg.data(), msg.size(), MSG_NOSIGNAL) < 0) {
         Debug(misc, 0, "bot: send failed, reconnecting next time");
         ::close(g_fd);
@@ -91,6 +100,10 @@ void Bot_GameLoop()
         if(line == "CMD create_company") {
             Command<CMD_COMPANY_CTRL>::Post(CCA_NEW, CompanyID::Invalid(), CRR_NONE, _network_own_client_id);
             Debug(misc, 0, "bot: posted create_company");
+        } else if(line.rfind("CMD chat ", 0) == 0) { // "CMD chat " で始まる
+            std::string text = line.substr(9);        // "CMD chat " の後ろが本文
+            NetworkClientSendChat(NETWORK_ACTION_CHAT, DESTTYPE_BROADCAST, 0, text, 0);
+            Debug(misc, 0, "bot: chat: {}", text);
         }
     }
 }

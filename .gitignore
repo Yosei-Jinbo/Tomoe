@@ -9,3 +9,5 @@ openttd/
 # 日記
 Daily
 docs
+# bot の実行時の記録
+bot/brain/record.log

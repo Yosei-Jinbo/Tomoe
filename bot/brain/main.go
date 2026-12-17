@@ -58,6 +58,7 @@ type memory struct {
 	buying     bool        // 増車の途中か
 	buyRoute   int         // 増車している路線
 	buyTarget  int         // この台数になったら増車完了
+	buyWait    bool        // 直前に buy_bus を送ったので, 結果が観測に出るまで 1 回待つ
 	lastBuy    map[int]int // 路線ごとの, 最後に増車を決めたフレーム
 	lastChat   int
 }
@@ -102,9 +103,16 @@ func decide(s state, routes []route, mem *memory) string {
 
 	// 3. 増車の途中なら, 台数が増えるまで続ける
 	if mem.buying {
+		// 送ったコマンドの結果は次の次の観測に出る. 続けて送ると 1 回多く送ってしまい,
+		// 余分なバスを買うので, 1 回おきに送る.
+		if mem.buyWait {
+			mem.buyWait = false
+			return ""
+		}
 		if mem.buyRoute < len(routes) && routes[mem.buyRoute].buses >= mem.buyTarget {
 			mem.buying = false
 		} else {
+			mem.buyWait = true
 			return fmt.Sprintf("CMD buy_bus route=%d", mem.buyRoute)
 		}
 	}
@@ -114,6 +122,7 @@ func decide(s state, routes []route, mem *memory) string {
 		if r.buses == 0 {
 			mem.buying, mem.buyRoute, mem.buyTarget = true, k, 1
 			mem.lastBuy[k] = s.frame
+			mem.buyWait = true
 			return fmt.Sprintf("CMD buy_bus route=%d", k)
 		}
 	}
@@ -129,6 +138,7 @@ func decide(s state, routes []route, mem *memory) string {
 			if r.waiting > waitLimit && r.buses < busCap && s.frame-mem.lastBuy[k] >= buyCooldown {
 				mem.buying, mem.buyRoute, mem.buyTarget = true, k, r.buses+1
 				mem.lastBuy[k] = s.frame
+				mem.buyWait = true
 				return fmt.Sprintf("CMD buy_bus route=%d", k)
 			}
 		}
@@ -137,6 +147,11 @@ func decide(s state, routes []route, mem *memory) string {
 	// 7. 余裕があれば新しい町へ進出する
 	if enableExpand && s.townsLeft > 0 && s.money > expandCash {
 		return "CMD expand"
+	}
+
+	// 7b. 進出先が残っているのに資金が足りなければ, 借りて進出に回す（借入の上限まで）
+	if enableExpand && s.townsLeft > 0 && s.loan < s.maxLoan {
+		return "CMD loan"
 	}
 
 	// 8. 余裕があれば返す

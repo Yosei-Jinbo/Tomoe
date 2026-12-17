@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# ローカルの実験場。127.0.0.1 だけで待ち受けるサーバと、画面なしのクライアントを立てる。
+# 普段の ~/.config/openttd と ~/.local/share/openttd には触らない。
+#
+#   lab.sh server <dir> [openttd の引数...]   サーバを前面で起動（コンソールは標準入力）
+#   lab.sh client <dir> <会社番号>            画面なしクライアント。254 = 新しい会社を作る, 255 = 観戦
+#   環境変数: PORT（既定 3990）, GS=1（①のゲームスクリプトを有効化）, GIFT="amount=...,interval=..."
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+mode=$1; dir=$(mkdir -p "$2" && cd "$2" && pwd); shift 2
+port=${PORT:-3990}
+export XDG_DATA_HOME="$dir/data" XDG_CONFIG_HOME="$dir/config"
+data="$dir/data/openttd"
+mkdir -p "$data/game" "$data/scripts" "$dir/config/openttd"
+cfg="$dir/openttd.cfg"
+
+case $mode in
+server)
+  if [ ! -e "$cfg" ]; then
+    cat > "$cfg" <<CFG
+[network]
+server_name = tomoe-lab
+server_game_type = local
+min_active_clients = 0
+server_admin_port = 3991
+
+[game_creation]
+map_x = 7
+map_y = 7
+
+[game_scripts]
+$( [ "${GS:-0}" = 1 ] && echo "TomoeGift = \"${GIFT:-company=1,amount=100000,interval=3,disguise=1}\"" || echo "none =" )
+CFG
+  fi
+  ln -sfn "$here/01_gamescript/tomoe_gift" "$data/game/tomoe_gift"
+  cd "$dir"
+  exec openttd -D "127.0.0.1:$port" -c "$cfg" -d desync=1,script=4,net=1 "$@"
+  ;;
+client)
+  company=$1
+  [ -e "$cfg" ] || printf '[network]\nclient_name = %s\n' "$(basename "$dir")" > "$cfg"
+  printf '[network]\nclient_name = %s\n' "$(basename "$dir")" > "$dir/private.cfg"
+  # クライアントから見た会社の資金を、毎月 client-view.log に書く
+  echo 'script client-view.log
+exec scripts/watch.scr' > "$data/scripts/on_client.scr"
+  echo 'getdate
+companies
+schedule on-next-calendar-month scripts/watch.scr' > "$data/scripts/watch.scr"
+  cd "$dir"
+  # null ドライバは待たずに回り、SYNC の受信より先に frame を進めて同期検査を飛ばすので使わない
+  SDL_VIDEODRIVER=dummy exec openttd -v sdl -s null -m null -c "$cfg" -d desync=1,net=2 -n "127.0.0.1:$port#$company"
+  ;;
+esac

@@ -34,6 +34,7 @@
 #include "tilearea_type.h"
 #include "newgrf_roadstop.h"
 #include "map_func.h"
+#include "core/backup_type.hpp"
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -147,24 +148,44 @@ static uint bot_waiting(const Station *st, CargoType pass)
 
 /* ====================== 最初の路線（町の中） ====================== */
 
-static uint g_stop_skip = 0;   // 失敗したら次の候補へ進むための読み飛ばし数
-static uint g_depot_skip = 0;
-
-static const Town *bot_first_town()
+/* コマンドを送る前に, 手元で「試しに実行」して通るかを確かめる（状態は変えない）.
+ * マルチプレイでは送ったコマンドの成否が返ってこないので, 通る候補だけを送る. */
+template <Commands Tcmd, typename... Targs>
+static bool bot_test(Targs... args)
 {
-	for (const Town *t : Town::Iterate()) return t; // 有効な町のうち ID 最小
-	return nullptr;
+	Backup<CompanyID> cur_company(_current_company, _local_company);
+	bool ok = Command<Tcmd>::Do(DoCommandFlags{}, args...).Succeeded();
+	cur_company.Restore();
+	return ok;
 }
 
-/* 町の中のまっすぐな道路タイルを, 中心に近い順に skip 個とばして 1 つ返す */
-static TileIndex bot_pick_stop_tile(const Town *town, TileIndex avoid, uint min_dist, uint skip)
+static DiagDirection bot_stop_dir(TileIndex t)
+{
+	return (GetRoadBits(t, RTT_ROAD) == ROAD_X) ? DIAGDIR_NE : DIAGDIR_SE; // 通り抜け型は軸だけ使われる
+}
+
+/* 最初の町: すでにバス停があればその町. 無ければ人口が最大の町（同数は ID の小さい町）. */
+static const Town *bot_first_town()
+{
+	auto stations = bot_my_bus_stations();
+	if (!stations.empty()) return stations[0]->town;
+	const Town *best = nullptr;
+	for (const Town *t : Town::Iterate()) {
+		if (best == nullptr || t->cache.population > best->cache.population) best = t;
+	}
+	return best;
+}
+
+/* 町の中のまっすぐな道路タイルのうち, バス停を実際に置けるものを, 中心に近い順に 1 つ返す */
+static TileIndex bot_pick_stop_tile(const Town *town, TileIndex avoid, uint min_dist)
 {
 	for (TileIndex t : SpiralTileSequence(town->xy, BOT_TOWN_RADIUS)) {
 		if (!IsNormalRoadTile(t) || HasRoadWorks(t)) continue;
 		RoadBits bits = GetRoadBits(t, RTT_ROAD);
 		if (bits != ROAD_X && bits != ROAD_Y) continue;
 		if (avoid != INVALID_TILE && DistanceManhattan(t, avoid) < min_dist) continue;
-		if (skip > 0) { skip--; continue; }
+		if (!bot_test<CMD_BUILD_ROAD_STOP>(t, (uint8_t)1, (uint8_t)1, RoadStopType::Bus, true, bot_stop_dir(t),
+				GetRoadTypeRoad(t), ROADSTOP_CLASS_DFLT, (uint16_t)0, StationID::Invalid(), false)) continue;
 		return t;
 	}
 	return INVALID_TILE;
@@ -172,28 +193,26 @@ static TileIndex bot_pick_stop_tile(const Town *town, TileIndex avoid, uint min_
 
 static bool bot_post_stop(TileIndex t)
 {
-	DiagDirection ddir = (GetRoadBits(t, RTT_ROAD) == ROAD_X) ? DIAGDIR_NE : DIAGDIR_SE; // 通り抜け型は軸だけ使われる
 	Debug(misc, 0, "bot: build stop at tile {}", t.base());
-	return Command<CMD_BUILD_ROAD_STOP>::Post(t, 1, 1, RoadStopType::Bus, true, ddir,
+	return Command<CMD_BUILD_ROAD_STOP>::Post(t, 1, 1, RoadStopType::Bus, true, bot_stop_dir(t),
 		GetRoadTypeRoad(t), ROADSTOP_CLASS_DFLT, 0, StationID::Invalid(), false);
 }
 
 static void bot_build_depot(const Town *town)
 {
-	uint skip = g_depot_skip;
 	for (TileIndex t : SpiralTileSequence(town->xy, BOT_TOWN_RADIUS)) {
 		if (!IsTileType(t, MP_CLEAR) || !IsTileFlat(t)) continue;
 		for (DiagDirection dir = DIAGDIR_BEGIN; dir < DIAGDIR_END; dir++) {
 			TileIndex road = TileAddByDiagDir(t, dir);
 			if (!IsValidTile(road) || !IsNormalRoadTile(road)) continue;
 			if (GetRoadBits(road, RTT_ROAD) == ROAD_NONE) continue;
-			if (skip > 0) { skip--; continue; }
-			g_depot_skip++;
+			if (!bot_test<CMD_BUILD_ROAD_DEPOT>(t, GetRoadTypeRoad(road), dir)) continue;
 			Debug(misc, 0, "bot: build depot at tile {}", t.base());
 			Command<CMD_BUILD_ROAD_DEPOT>::Post(t, GetRoadTypeRoad(road), dir);
 			return;
 		}
 	}
+	Debug(misc, 0, "bot: no place for a depot in town {}", town->index);
 }
 
 /* CMD build_bus_route: 最初の路線に足りないものを 1 つ建てる */
@@ -205,8 +224,12 @@ static void bot_build_bus_route()
 	auto stations = bot_my_bus_stations();
 	if (stations.size() < 2) {
 		TileIndex avoid = stations.empty() ? INVALID_TILE : stations[0]->bus_stops->xy;
-		TileIndex t = bot_pick_stop_tile(town, avoid, 8, g_stop_skip++);
-		if (t != INVALID_TILE) bot_post_stop(t);
+		/* 2 つ目はなるべく離す. 小さい町で見つからなければ, 間隔を詰めて探し直す. */
+		for (uint min_dist : {8, 5, 3}) {
+			TileIndex t = bot_pick_stop_tile(town, avoid, min_dist);
+			if (t != INVALID_TILE) { bot_post_stop(t); return; }
+		}
+		Debug(misc, 0, "bot: no place for a bus stop in town {}", town->index);
 		return;
 	}
 
@@ -374,7 +397,7 @@ static void bot_expand()
 		}
 		if (target == nullptr) return;
 
-		TileIndex goal = bot_pick_stop_tile(target, INVALID_TILE, 0, 0);
+		TileIndex goal = bot_pick_stop_tile(target, INVALID_TILE, 0);
 		std::vector<TileIndex> path;
 		if (goal != INVALID_TILE) path = bot_find_path(from->bus_stops->xy, goal);
 		if (path.empty()) {

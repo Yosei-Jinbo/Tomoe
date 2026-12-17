@@ -18,8 +18,8 @@ const address = "127.0.0.1:7777"
 
 // 段階的に有効にするためのスイッチ（設計書「実装の順番」の 2 と 3）
 const (
-	enableMoreBuses = false // 混んでいる路線への増車（判断 6）
-	enableExpand    = false // 新しい町への進出（判断 7）
+	enableMoreBuses = true // 混んでいる路線への増車（判断 6）
+	enableExpand    = true // 新しい町への進出（判断 7）
 )
 
 // しきい値（すべて固定の定数. 値は仮で, 実機で調整する）

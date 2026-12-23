@@ -4,6 +4,7 @@
 #
 #   lab.sh server <dir> [openttd の引数...]   サーバを前面で起動（コンソールは標準入力）
 #   lab.sh client <dir> <会社番号>            画面なしクライアント。254 = 新しい会社を作る, 255 = 観戦
+#   lab.sh watch  <dir>                       画面ありの観戦クライアント（255固定）。必ず bot（client）の後に起動する
 #   環境変数: PORT（既定 3990）, GS=1（①のゲームスクリプトを有効化）, GIFT="amount=...,interval=..."
 #   OPENTTD（既定 ../openttd/build/openttd）= 使う実行ファイル。bot と同じビルドでないと版が合わず接続を拒否される。
 set -eu
@@ -62,5 +63,15 @@ schedule on-next-calendar-month scripts/watch.scr' > "$data/scripts/watch.scr"
   cd "$dir"
   # null ドライバは待たずに回り、SYNC の受信より先に frame を進めて同期検査を飛ばすので使わない
   SDL_VIDEODRIVER=dummy exec "$openttd" -v sdl -s null -m null -c "$cfg" -d desync=1,net=2 -n "127.0.0.1:$port#$company"
+  ;;
+watch)
+  # 画面ありの観戦クライアント。会社は持たず（255）眺めるだけ。
+  # build/openttd は OPTION_BOT=ON なので bridge が brain(127.0.0.1:7777) に繋ぎに行くが、
+  # brain は接続を1本ずつ逐次処理するため、bot を処理中は2本目（この観戦）を受け付けない
+  # → 観戦クライアントは CMD を受け取らず何もしない。必ず bot（client）を動かした後に起動すること。
+  # 長時間眺めるなら OPTION_BOT=OFF の別ビルドを使うのが確実（送信バッファがいつか埋まるため）。
+  printf '[network]\nclient_name = watch-%s\n' "$(basename "$dir")" > "$cfg"
+  cd "$dir"
+  exec "$openttd" -c "$cfg" -n "127.0.0.1:$port#255"
   ;;
 esac

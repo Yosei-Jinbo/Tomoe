@@ -6,6 +6,7 @@
 #   lab.sh client <dir> <会社番号>            画面なしクライアント。254 = 新しい会社を作る, 255 = 観戦
 #   lab.sh watch  <dir>                       画面ありの観戦クライアント（255固定）。必ず bot（client）の後に起動する
 #   環境変数: PORT（既定 3990）, GS=1（①のゲームスクリプトを有効化）, GIFT="amount=...,interval=..."
+#            GAME=<file.sav>（⑦用: 新規生成でなく指定セーブを読み込んで起動）
 #   OPENTTD（既定 ../openttd/build/openttd）= 使う実行ファイル。bot と同じビルドでないと版が合わず接続を拒否される。
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -48,6 +49,10 @@ CFG
   fi
   ln -sfn "$here/01_gamescript/tomoe_gift" "$data/game/tomoe_gift"
   cd "$dir"
+  # ⑦: GAME が指定されたら新規生成でなくそのセーブを読み込んで起動する
+  if [ -n "${GAME:-}" ]; then
+    exec "$openttd" -D "127.0.0.1:$port" -c "$cfg" -d desync=1,script=4,net=1 -g "$GAME" "$@"
+  fi
   exec "$openttd" -D "127.0.0.1:$port" -c "$cfg" -d desync=1,script=4,net=1 "$@"
   ;;
 client)
